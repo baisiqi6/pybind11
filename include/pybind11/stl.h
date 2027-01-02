@@ -131,6 +131,10 @@ inline bool object_is_convertible_to_std_map(const handle &src, bool convert) {
     if (PyDict_Check(src.ptr())) {
         return true;
     }
+    // Only allow other mapping-like types in convert mode.
+    if (!convert) {
+        return false;
+    }
     // Allow types conforming to Mapping Protocol.
     // According to https://docs.python.org/3/c-api/mapping.html, `PyMappingCheck()` checks for
     // `__getitem__()` without checking the type of keys. In order to restrict the allowed types
@@ -144,11 +148,11 @@ inline bool object_is_convertible_to_std_map(const handle &src, bool convert) {
                 return true;
             }
         } else {
-            PyErr_Clear();
+            clear_matching_error_or_throw({PyExc_AttributeError});
         }
     }
-    // In convert mode: Allow types derived from collections.abc.Mapping
-    return convert && isinstance(src, module_::import("collections.abc").attr("Mapping"));
+    // Allow types derived from collections.abc.Mapping.
+    return isinstance(src, module_::import("collections.abc").attr("Mapping"));
 }
 
 //

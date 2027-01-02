@@ -1001,6 +1001,88 @@ def test_pass_std_map_int():
         fn(FakePyMappingItemsWithArg())
 
 
+class CustomAttributeError(AttributeError):
+    pass
+
+
+@pytest.mark.parametrize("lookup", ["property", "__getattr__"])
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        KeyboardInterrupt,
+        RecursionError,
+        RuntimeError,
+        ValueError,
+        TypeError,
+        ZeroDivisionError,
+        AttributeError,
+        CustomAttributeError,
+    ],
+)
+def test_map_caster_items_lookup_error(lookup, error_type):
+    error = error_type("items lookup failed")
+
+    class Convertible(FakePyMappingMissingItems):
+        def __float__(self):
+            return 1.5
+
+    class Property(Convertible):
+        @property
+        def items(self):
+            raise error
+
+    class GetAttr(Convertible):
+        def __getattr__(self, name):
+            if name == "items":
+                raise error
+            raise AttributeError(name)
+
+    obj = {"property": Property, "__getattr__": GetAttr}[lookup]()
+    if issubclass(error_type, AttributeError):
+        with pytest.raises(TypeError, match="incompatible function arguments"):
+            m.pass_std_map_int(obj)
+        assert m.overload_resolution_map(obj) == "float"
+    else:
+        with pytest.raises(error_type) as excinfo:
+            m.pass_std_map_int(obj)
+        assert excinfo.value is error
+
+        with pytest.raises(error_type) as excinfo:
+            m.overload_resolution_map(obj)
+        assert excinfo.value is error
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, KeyboardInterrupt])
+def test_map_caster_noconvert_skips_items_lookup(error_type):
+    items_accesses = []
+
+    class MappingLike(FakePyMappingMissingItems):
+        @property
+        def items(self):
+            items_accesses.append(None)
+            raise error_type("items lookup failed")
+
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.roundtrip_std_map_str_int_noconvert(MappingLike())
+    assert not items_accesses
+
+
+def test_map_caster_overload_resolution_skips_items_lookup():
+    items_accesses = []
+
+    class FloatWithItems(float):
+        def __getitem__(self, _):
+            raise RuntimeError("Not expected to be called.")
+
+        @property
+        def items(self):
+            items_accesses.append(None)
+            raise RuntimeError("items lookup failed")
+
+    assert m.overload_resolution_map(FloatWithItems(1.5)) == "float"
+    assert not items_accesses
+
+
 @pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
 @pytest.mark.parametrize("when", ["key_conversion", "value_caster_construction"])
 def test_map_caster_item_life_support(when):

@@ -1144,6 +1144,8 @@ TEST_SUBMODULE(stl, m) {
         }
         return zum;
     });
+    m.def("overload_resolution_map", [](const std::map<int, int> &) { return "map"; });
+    m.def("overload_resolution_map", [](float) { return "float"; });
     m.def("load_map_with_caster_callback", [](const py::dict &d, const py::function &callback) {
         struct CallbackGuard {
             const py::function *previous;
